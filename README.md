@@ -1,24 +1,36 @@
-# Nox Screen Translator (Rust Edition)
+# Nox Screen Translator (Rust Edition — v0.2)
 
-Bản viết lại bằng **Rust** siêu nhẹ hướng tới đóng gói thành ứng dụng Windows thương mại độc lập (`.exe`, không cần cài Python, ít RAM, khởi động nhanh).
+Ứng dụng Windows nhẹ, độc lập viết bằng **Rust + ONNX Runtime (DirectML GPU) + Win32 Transparent Overlay** để dịch truyện chữ và phụ đề video *realtime* (Trung / Nhật / Anh → Việt) đè trực tiếp lên **NoxPlayer**.
 
-## Kiến trúc module
+## Tính năng chính
 
-- `src/config.rs` — cấu hình (`SourceLang`, `TranslateMode`, `eco`) tự lưu/đọc `config.json` (mặc định **Trung `zh-CN`**).
-- `src/glossary.rs` — từ điển khóa tên nhân vật (`glossary.json`) với cơ chế khôi phục token bằng regex chống lỗi Google Dịch biến dạng (`_G 0_`, `g0`, v.v.).
-- `src/translator.rs` — client HTTP `reqwest` giữ kết nối **TLS Keep-Alive**, **LRU cache 5.000 dòng**, fallback tự động sang `clients5.google.com`.
-- `src/capture.rs` — Win32 `EnumWindows` tìm cửa sổ `NoxPlayer1` (`subWin`), chụp màn hình nhanh bằng `BitBlt`, và hàm `frame_signature` / `frames_similar` bỏ qua khung hình chưa đổi.
-- `src/main.rs` — giao diện `eframe / egui` luôn nổi (`always_on_top`) chạy nền đa luồng.
+- **ONNX Runtime + DirectML (`src/ocr.rs`)**: chạy trực tiếp bộ model `PP-OCRv3/v4` (`det.onnx` + `zh.onnx` / `ja.onnx` / `en.onnx` / `auto.onnx`), tự đọc từ điển `character` nhúng sẵn trong metadata ONNX, tự fallback về CPU nếu DirectML lỗi, kèm **LRU cache 1.600 crop ảnh**.
+- **Win32 Transparent Click-Through Overlay (`src/overlay.rs`)**: cửa sổ nổi bấm xuyên chuột (`WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`) và **`SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE = 0x11)`** để tự ẩn khỏi chính ảnh chụp OCR (không bao giờ tự quét lại chữ Việt do chính app vẽ ra).
+- **Capture tốc độ cao (`src/capture.rs`)**: Win32 `EnumWindows` tự bám cửa sổ `NoxPlayer1` (`subWin`), chụp màn hình `BitBlt` DPI-aware (`Per-Monitor Aware V2`), bỏ qua khung hình chưa đổi (`frame_signature` / `frames_similar`).
+- **Bộ dịch Keep-Alive (`src/translator.rs`)**: `reqwest` tái sử dụng kết nối **TLS Keep-Alive**, **LRU cache 5.000 dòng**, fallback `clients5.google.com`.
+- **Khóa tên nhân vật (`src/glossary.rs`)**: hỗ trợ file `glossary.json` riêng, khôi phục token bằng regex kể cả khi Google Dịch đổi chữ hoa/khoảng trắng (`_G 0_`, `g0`, v.v.).
+- **Cấu hình tự lưu (`src/config.rs`)**: tự lưu `lang` *(mặc định `zh-CN`)*, `mode`, `eco` vào `config.json`.
 
-## Lộ trình tiếp theo
+## Chuẩn bị model OCR (`models/`)
 
-1. Gắn **`ort` (ONNX Runtime + DirectML)** chạy bộ model `PP-OCRv4` (`zh-CN` / `japan.onnx` / `en.onnx` / `auto.onnx`).
-2. Gắn **`Win32 Overlay`** trong suốt bấm xuyên chuột (`WS_EX_LAYERED | TRANSPARENT | NOACTIVATE | TOOLWINDOW` + `SetWindowDisplayAffinity(0x11)`).
-3. Đóng gói bản phát hành thương mại: `cargo build --release` → `target/release/nox-screen-translator.exe`.
+Đặt các file model ONNX vào thư mục `models/` cạnh file `nox-screen-translator.exe` (không commit file `.onnx` lên Git):
 
-## Build & test
+```text
+models/
+  det.onnx    # Text detector (ch_PP-OCRv3_det_infer.onnx)
+  zh.onnx     # Chinese recognizer (ch_PP-OCRv3_rec_infer.onnx)
+  ja.onnx     # Japanese recognizer (tùy chọn)
+  en.onnx     # English recognizer (tùy chọn)
+  auto.onnx   # Multilingual recognizer (tùy chọn)
+```
+
+## Build & chạy
 
 ```powershell
 cargo test
 cargo build --release
+# File chạy nằm tại: target/release/nox-screen-translator.exe
 ```
+
+- **Chọn GPU trên máy có 2 card (NVIDIA + Intel):** mặc định `NOX_GPU=0`. Đặt `$env:NOX_GPU="1"` trước khi chạy nếu muốn chuyển OCR sang GPU phụ.
+- **Tùy chỉnh tên nhân vật:** copy `glossary.example.json` thành `glossary.json` rồi sửa theo ý thích.
