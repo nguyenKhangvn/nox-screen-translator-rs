@@ -1,0 +1,6 @@
+/target
+config.json
+glossary.json
+models/
+*.onnx
+*.log
